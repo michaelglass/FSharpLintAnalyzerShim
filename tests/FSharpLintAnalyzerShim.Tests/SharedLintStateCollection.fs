@@ -5,7 +5,7 @@ open Xunit
 /// xunit collection serializing every test module that touches shared
 /// process-global lint state. xunit.v3 runs distinct collections in parallel by
 /// default, so without this barrier:
-/// - a configCache.Clear() in one module races the cache assertions in another
+/// - a loadedConfigs.Clear() in one module races the cache assertions in another
 ///   (ConfigDiscoveryTests / AllRulesCoverageTests), and
 /// - concurrent FSharpChecker typechecks (IntegrationTests' lintSource scripts
 ///   vs AllRulesCoverageTests' project checks) contend hard enough under

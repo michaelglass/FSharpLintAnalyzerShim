@@ -1,4 +1,4 @@
-/// In the SharedLintState collection: mutates the module-level configCache and
+/// In the SharedLintState collection: mutates the module-level loadedConfigs and
 /// drives heavy FSharpChecker project typechecks, so it must not run in parallel
 /// with the other cache-mutating or FCS-heavy modules.
 [<Xunit.Collection("SharedLintState")>]
@@ -261,21 +261,27 @@ let ``SDK loader registers the shim and runs its real naming diagnostic`` () =
 
 [<Fact>]
 let ``lintAnalyzer returns FL0000 error message when config file is invalid`` () =
-    let sampleFile = Path.Combine(rulesDir, "Clean.fs")
-    let ctx = buildCliContext sampleFile
-
-    // Override the cached config for Clean.fs's dir with a broken file path so
-    // Lint.getConfig returns an error, exercising the LintResult.Failure branch.
-    let brokenConfigPath =
-        Path.Combine(rulesDir, "__definitely-not-a-real-config__.json")
-
-    File.WriteAllText(brokenConfigPath, "{ this is not valid json ")
+    let tempDir = Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"))
+    Directory.CreateDirectory(tempDir) |> ignore
 
     try
-        configCache.Clear()
+        loadedConfigs.Clear()
+        let configPath = Path.Combine(tempDir, "fsharplint.json")
+        File.WriteAllText(configPath, "{}")
+        let sourceFile = Path.Combine(tempDir, "Clean.fs")
+        File.WriteAllText(sourceFile, "module Clean\n")
+        let ctx = buildCliContext sourceFile
 
-        let cleanDir = Path.GetDirectoryName sampleFile
-        configCache.[cleanDir] <- (Lint.ConfigurationParam.FromFile brokenConfigPath, [])
+        // Swap the parsed config cached for this fsharplint.json (its digest kept, so it
+        // is served) for one naming a malformed file, so lintParsedFile's own
+        // Lint.getConfig fails, exercising the LintResult.Failure branch.
+        lintAnalyzer ctx |> Async.RunSynchronously |> ignore
+        let brokenConfigPath = Path.Combine(tempDir, "broken.json")
+        File.WriteAllText(brokenConfigPath, "{ this is not valid json ")
+
+        loadedConfigs.[configPath] <-
+            { loadedConfigs.[configPath] with
+                Loaded = (Lint.ConfigurationParam.FromFile brokenConfigPath, []) }
 
         let messages = lintAnalyzer ctx |> Async.RunSynchronously
 
@@ -289,8 +295,8 @@ let ``lintAnalyzer returns FL0000 error message when config file is invalid`` ()
                 |> List.exists (fun m -> m.Code = "FL0000" && m.Severity = Severity.Warning)
             @>
     finally
-        File.Delete brokenConfigPath
-        configCache.Clear()
+        loadedConfigs.Clear()
+        Directory.Delete(tempDir, true)
 
 [<Fact>]
 let ``malformed fsharplint.json surfaces an immediate diagnostic naming the file and linting proceeds`` () =
@@ -311,7 +317,7 @@ let ``malformed fsharplint.json surfaces an immediate diagnostic naming the file
             "module Probe\n\ntype iMyInterface =\n    abstract member DoStuff: unit -> unit\n"
         )
 
-        configCache.Clear()
+        loadedConfigs.Clear()
 
         let ctx = buildCliContext sourceFile
         let messages = lintAnalyzer ctx |> Async.RunSynchronously
@@ -329,7 +335,7 @@ let ``malformed fsharplint.json surfaces an immediate diagnostic naming the file
         // Linting fell back to the default config instead of aborting the file.
         test <@ messages |> List.exists (fun m -> m.Code = "FL0036") @>
     finally
-        configCache.Clear()
+        loadedConfigs.Clear()
         Directory.Delete(tempDir, true)
 
 [<Fact>]
@@ -350,7 +356,7 @@ let ``internal FSharpLint exception surfaces as an InternalError warning alongsi
             "module Probe\n\ntype iMyInterface =\n    abstract member DoStuff: unit -> unit\n"
         )
 
-        configCache.Clear()
+        loadedConfigs.Clear()
 
         // A host handing over source text that is out of sync with the parse tree (here:
         // empty) makes FSharpLint's rules index past the end of the line array. lint
@@ -380,7 +386,7 @@ let ``internal FSharpLint exception surfaces as an InternalError warning alongsi
 
         test <@ messages.Head.Message.Contains(configPath) @>
     finally
-        configCache.Clear()
+        loadedConfigs.Clear()
         Directory.Delete(tempDir, true)
 
 /// An interface-naming violation (FL0036) and a config enabling only that rule — the
@@ -400,12 +406,10 @@ let private withTempTree (body: string -> unit) =
     Directory.CreateDirectory(Path.Combine(tempDir, "src", "Generated")) |> ignore
 
     try
-        configCache.Clear()
-        configOrigins.Clear()
+        loadedConfigs.Clear()
         body tempDir
     finally
-        configCache.Clear()
-        configOrigins.Clear()
+        loadedConfigs.Clear()
         Directory.Delete(tempDir, true)
 
 let private fl0036 (messages: Message list) =
@@ -487,3 +491,38 @@ let ``deleting the fsharplint.json between two lint calls falls back to the defa
         File.Delete config
         // FSharpLint's default config enables InterfaceNames.
         test <@ not (List.isEmpty (fl0036 (lintAnalyzer ctx |> Async.RunSynchronously))) @>)
+
+[<Fact>]
+let ``a nearer fsharplint.json added between two lint calls is used by the second`` () =
+    withTempTree (fun root ->
+        let source = Path.Combine(root, "src", "Probe.fs")
+        File.WriteAllText(source, interfaceViolation)
+        let ctx = buildCliContext source
+
+        File.WriteAllText(Path.Combine(root, "fsharplint.json"), interfaceNamesConfig true [])
+        // Positive control: the first call ran under the enabling root config.
+        test <@ not (List.isEmpty (fl0036 (lintAnalyzer ctx |> Async.RunSynchronously))) @>
+
+        File.WriteAllText(Path.Combine(root, "src", "fsharplint.json"), interfaceNamesConfig false [])
+        test <@ List.isEmpty (fl0036 (lintAnalyzer ctx |> Async.RunSynchronously)) @>)
+
+[<Fact>]
+let ``a malformed fsharplint.json, once fixed, stops reporting ConfigError without a restart`` () =
+    withTempTree (fun root ->
+        let config = Path.Combine(root, "fsharplint.json")
+        let source = Path.Combine(root, "src", "Probe.fs")
+        File.WriteAllText(source, interfaceViolation)
+        let ctx = buildCliContext source
+
+        let configErrors (messages: Message list) =
+            messages |> List.filter (fun m -> m.Type = "FSharpLint.ConfigError")
+
+        File.WriteAllText(config, "{ this is not valid json ")
+        // Positive control: the malformed config was reported.
+        test <@ not (List.isEmpty (configErrors (lintAnalyzer ctx |> Async.RunSynchronously))) @>
+
+        File.WriteAllText(config, interfaceNamesConfig false [])
+        let fixedRun = lintAnalyzer ctx |> Async.RunSynchronously
+        test <@ List.isEmpty (configErrors fixedRun) @>
+        // The fixed config, not the default, is in force: it disables FL0036.
+        test <@ List.isEmpty (fl0036 fixedRun) @>)

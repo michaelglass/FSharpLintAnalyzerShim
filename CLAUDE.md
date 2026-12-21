@@ -40,7 +40,7 @@ mise run fmt:check
 ## Architecture
 
 - **`LintAnalyzer.fs`** — the entire shim. Key internals exposed via `InternalsVisibleTo` for testing:
-  - `getConfigParam`: walks up directories to find `fsharplint.json`, caches parsed configs per directory in a `ConcurrentDictionary`
+  - `getConfigParam`: walks up directories to find `fsharplint.json` on every call, and caches each parsed config in `loadedConfigs` by its path, served only while the file's SHA-256 matches
   - `mapWarning` / `mapFix`: convert FSharpLint types to Analyzer SDK types
   - `lintAnalyzer`: the `[<CliAnalyzer>]` entry point
 - **`tests/FSharpLintAnalyzerShim.Tests/`** — three test files:

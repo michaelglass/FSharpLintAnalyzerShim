@@ -2,6 +2,7 @@ module FSharpLintAnalyzerShim.LintAnalyzer
 
 open System.Collections.Concurrent
 open System.IO
+open System.Security.Cryptography
 open System.Runtime.CompilerServices
 open FSharp.Analyzers.SDK
 open FSharp.Compiler.Text
@@ -43,11 +44,6 @@ let internal fcsCompatibilityMessages (loaded: System.Version) : Message list =
             Range = Range.range0
             Fixes = [] } ]
 
-/// Cache loaded configs (plus any config-load diagnostics) by directory to avoid
-/// re-reading fsharplint.json per file.
-let internal configCache =
-    ConcurrentDictionary<string, ConfigurationParam * Message list>()
-
 /// Strip stack-trace frames from an exception string, keeping the type/message lines.
 let private exceptionSummary (err: string) : string =
     err.Split('\n')
@@ -74,90 +70,59 @@ let private defaultConfigParam () : ConfigurationParam =
     | Ok config -> ConfigurationParam.Configuration config
     | Error _ -> ConfigurationParam.Default
 
-/// For each cached directory whose config came from an fsharplint.json: that file's
-/// path and the exact text the cached config was parsed from. A host such as a
-/// long-lived analyzer daemon outlives edits to the file, so a cache hit is only
-/// served while the file still holds that text; otherwise every directory parsed
-/// from it is evicted and re-resolved. Directories with no origin (no config in the
-/// hierarchy) are served as cached.
-let internal configOrigins = ConcurrentDictionary<string, string * string>()
+/// The SHA-256 of an fsharplint.json's bytes, as upper-case hex.
+type internal ConfigDigest = ConfigDigest of string
 
-/// The fsharplint.json `dir`'s cached config was parsed from, when that file has since
-/// changed or disappeared.
-let private staleOrigin (dir: string) : string option =
-    match configOrigins.TryGetValue dir with
-    | true, (configPath, parsedText) when not (File.Exists configPath) || File.ReadAllText configPath <> parsedText ->
-        Some configPath
-    | _ -> None
+/// A parsed fsharplint.json (plus any config-load diagnostics) and the digest of the
+/// bytes it was parsed from.
+type internal LoadedConfig =
+    { Digest: ConfigDigest
+      Loaded: ConfigurationParam * Message list }
 
-/// Drop every cached directory whose config was parsed from `configPath`.
-/// Iterates a snapshot array: a `for` over the live dictionary compiles to an
-/// enumerator `finally` with a not-IDisposable arm that can never run.
-let private evict (configPath: string) =
-    for KeyValue(dir, (origin, _)) in configOrigins.ToArray() do
-        if origin = configPath then
-            configCache.TryRemove dir |> ignore
-            configOrigins.TryRemove dir |> ignore
+/// Parsed configs by fsharplint.json path, each served only while the file's bytes
+/// still hash to its digest. A long-lived host (an analyzer daemon) outlives edits to
+/// the file, so a cache keyed on a location alone would keep serving rules from a
+/// config that no longer exists. One entry per path: an edit replaces it.
+let internal loadedConfigs = ConcurrentDictionary<string, LoadedConfig>()
 
-/// Walk up from filePath looking for fsharplint.json, cache parsed config per directory.
-/// Parses eagerly so lintParsedFile doesn't re-read the JSON on every file.
-/// Populates the cache for every directory along the walk path, so sibling files
-/// at deeper levels don't each re-walk up to the same root.
-/// A malformed config yields a clear FL0000 diagnostic naming the file (cached, so
-/// every file under that directory surfaces it) plus the default configuration so
-/// linting still proceeds. A cached config whose fsharplint.json has been edited
-/// since it was parsed is re-parsed (see `configOrigins`).
+/// The config used when no fsharplint.json exists anywhere above a file.
+let private noConfigFile = lazy (defaultConfigParam (), [])
+
+/// The nearest fsharplint.json at or above `dir`. Walked on every lookup (one
+/// File.Exists per ancestor), so a config added nearer a file is found by the next lookup.
+let rec private nearestConfigFile (dir: DirectoryInfo) : string option =
+    let candidate = Path.Combine(dir.FullName, "fsharplint.json")
+
+    if File.Exists candidate then Some candidate
+    elif isNull dir.Parent then None
+    else nearestConfigFile dir.Parent
+
+/// Parse the fsharplint.json at `configPath`. A malformed config yields a clear FL0000
+/// diagnostic naming the file plus the default configuration, so linting still proceeds.
+let private parseConfigFile (configPath: string) : ConfigurationParam * Message list =
+    match Lint.getConfig (ConfigurationParam.FromFile configPath) with
+    | Ok config -> ConfigurationParam.Configuration config, []
+    | Error err -> defaultConfigParam (), [ configErrorMessage configPath err ]
+
+/// The config for `filePath`: that of the nearest fsharplint.json above it, re-parsed
+/// whenever the file's bytes change (a malformed one included, so a fix takes effect
+/// without a restart), or FSharpLint's default when there is none.
 let internal getConfigParam (filePath: string) : ConfigurationParam * Message list =
-    let startDir = Path.GetDirectoryName(Path.GetFullPath(filePath))
+    match nearestConfigFile (FileInfo(Path.GetFullPath filePath).Directory) with
+    | None -> noConfigFile.Value
+    | Some configPath ->
+        // Hash BEFORE parsing: an edit landing between the two stores a config newer
+        // than its digest, which the next lookup sees as changed and re-parses: one
+        // extra parse, never a stale config served.
+        let digest =
+            ConfigDigest(System.Convert.ToHexString(SHA256.HashData(File.ReadAllBytes configPath)))
 
-    let rec walkUp (visited: string list) (d: string) : ConfigurationParam * Message list =
-        match configCache.TryGetValue(d), staleOrigin d with
-        | (true, _), Some configPath ->
-            evict configPath
-            walkUp visited d
-        | (true, cached), None ->
-            let origin =
-                match configOrigins.TryGetValue d with
-                | true, o -> Some o
-                | false, _ -> None
-
-            for v in visited do
-                configCache.TryAdd(v, cached) |> ignore
-                origin |> Option.iter (fun o -> configOrigins.[v] <- o)
-
-            cached
-        | (false, _), _ ->
-            let candidate = Path.Combine(d, "fsharplint.json")
-
-            let resolved =
-                if File.Exists(candidate) then
-                    // Read BEFORE parsing: an edit landing between the two leaves an
-                    // origin older than the parsed config, which the next lookup sees as
-                    // stale and re-parses — one extra parse, never a stale config served.
-                    let text = File.ReadAllText candidate
-
-                    match Lint.getConfig (ConfigurationParam.FromFile candidate) with
-                    | Ok config -> Some(Some(candidate, text), (ConfigurationParam.Configuration config, []))
-                    | Error err ->
-                        Some(Some(candidate, text), (defaultConfigParam (), [ configErrorMessage candidate err ]))
-                else
-                    let parent = Directory.GetParent(d)
-
-                    if isNull parent then
-                        Some(None, (defaultConfigParam (), []))
-                    else
-                        None
-
-            match resolved with
-            | Some(origin, r) ->
-                for v in d :: visited do
-                    configCache.[v] <- r
-                    origin |> Option.iter (fun o -> configOrigins.[v] <- o)
-
-                r
-            | None -> walkUp (d :: visited) (Directory.GetParent(d).FullName)
-
-    walkUp [] startDir
+        match loadedConfigs.TryGetValue configPath with
+        | true, cached when cached.Digest = digest -> cached.Loaded
+        | _ ->
+            let loaded = parseConfigFile configPath
+            loadedConfigs.[configPath] <- { Digest = digest; Loaded = loaded }
+            loaded
 
 /// True when the config's `ignoreFiles` excludes `filePath`, decided by FSharpLint's
 /// own matcher. FSharpLint applies `ignoreFiles` only when it enumerates a project
