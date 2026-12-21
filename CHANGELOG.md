@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0-alpha.1 - 2026-12-21
+
 - fix: a `fsharplint.json` added nearer a file is now used by a long-running analyzer host. The shim cached which config each directory resolved to, so a new config between a file and the one it first found was never discovered. The walk up from each file now runs on every lint (one `File.Exists` per ancestor directory), and each parsed config is cached by its file's path and the SHA-256 of its bytes, so it is re-parsed only when those bytes change. A malformed config, once fixed, stops reporting `FSharpLint.ConfigError` without a restart.
 - fix: an `ignoreFiles` `**` segment now matches zero or more directories, so `**/obj/**/*.fs` also ignores `obj/Debug/net10.0/X.fs`. It used to match exactly one directory. The fix is in the bundled `FSharpLint.Core` fork; `*` still matches within a single segment.
 
