@@ -7,7 +7,7 @@
 
     <!-- Package metadata -->
     <PackageId>FSharpLintAnalyzerShim</PackageId>
-    <Version>0.7.0-alpha.1</Version>
+    <Version>0.8.0-alpha.1</Version>
     <Authors>Michael Glass</Authors>
     <Description>FSharpLint rules exposed as an FSharp.Analyzers.SDK CliAnalyzer</Description>
     <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>

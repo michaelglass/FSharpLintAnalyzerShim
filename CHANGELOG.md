@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0-alpha.1 - 2026-12-26
+
 - feat: a key of `fsharplint.json` that matches no FSharpLint rule or setting is now reported as an `FL0000` warning (`FSharpLint.UnboundConfigKey`) naming the key and the file. FSharpLint ignores such a key without a word, so a misspelled rule, or rules wrapped in a group (`"typography": { "enabled": true, "config": { … } }`), never ran and the lint looked clean. A config with such keys now gives findings until they are fixed. Keys starting with `_`, such as `_comment`, are treated as annotations.
 - feat: the first file a process lints logs one line to stderr with the version, commit and path of the `FSharpLint.Core` in use, since an analyzer host can bundle a copy of its own.
 
