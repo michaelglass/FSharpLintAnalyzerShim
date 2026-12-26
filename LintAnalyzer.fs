@@ -2,8 +2,11 @@ module FSharpLintAnalyzerShim.LintAnalyzer
 
 open System.Collections.Concurrent
 open System.IO
+open System.Reflection
 open System.Security.Cryptography
 open System.Runtime.CompilerServices
+open System.Text.Json
+open Microsoft.FSharp.Reflection
 open FSharp.Analyzers.SDK
 open FSharp.Compiler.Text
 open FSharpLint.Application
@@ -70,16 +73,104 @@ let private defaultConfigParam () : ConfigurationParam =
     | Ok config -> ConfigurationParam.Configuration config
     | Error _ -> ConfigurationParam.Default
 
-/// The SHA-256 of an fsharplint.json's bytes, as upper-case hex.
+/// The configuration record FSharpLint deserializes an fsharplint.json into.
+type private LintConfiguration = FSharpLint.Framework.Configuration.Configuration
+
+/// The JSON keys FSharpLint binds in an object it deserializes into `target`, each with
+/// the type of its value. FSharpLint reads its records with System.Text.Json's camel-case
+/// policy and matches names exactly.
+let private boundKeys (target: System.Type) : Map<string, System.Type> =
+    FSharpType.GetRecordFields target
+    |> Seq.map (fun field ->
+        // An optional setting is an `option`, the only generic type a field has.
+        let valueType =
+            if field.PropertyType.IsGenericType then
+                field.PropertyType.GetGenericArguments().[0]
+            else
+                field.PropertyType
+
+        JsonNamingPolicy.CamelCase.ConvertName field.Name, valueType)
+    |> Map.ofSeq
+
+let private rootKeys = lazy (boundKeys typeof<LintConfiguration>)
+
+/// The rules an fsharplint.json can configure at its root.
+let private ruleNames =
+    lazy
+        (rootKeys.Value
+         |> Map.filter (fun _ valueType ->
+             valueType.IsGenericType
+             && valueType.GetGenericTypeDefinition() = typedefof<FSharpLint.Framework.Configuration.RuleConfig<_>>)
+         |> Map.keys
+         |> Set.ofSeq)
+
+/// A key of an fsharplint.json that FSharpLint's loader binds to nothing and drops
+/// without a word: its dotted path, and the known rules configured somewhere under it,
+/// which therefore never run.
+type private UnboundKey =
+    { Path: string; LostRules: string list }
+
+let rec private rulesUnder (element: JsonElement) : string list =
+    match element.ValueKind with
+    | JsonValueKind.Object ->
+        element.EnumerateObject()
+        |> List.ofSeq
+        |> List.collect (fun property ->
+            if ruleNames.Value.Contains property.Name then
+                [ property.Name ]
+            else
+                rulesUnder property.Value)
+    | _ -> []
+
+/// Walks the file's JSON against the record types FSharpLint deserializes it into, so
+/// it lists exactly what the loader ignores. A key starting with `_` is an annotation
+/// (`"_comment": "..."`), meant to be ignored.
+let rec private unboundKeys (parentPath: string) (target: System.Type) (element: JsonElement) : UnboundKey list =
+    if element.ValueKind = JsonValueKind.Object && FSharpType.IsRecord target then
+        let bound = boundKeys target
+
+        element.EnumerateObject()
+        |> List.ofSeq
+        |> List.collect (fun property ->
+            let path = parentPath + property.Name
+
+            match bound.TryFind property.Name with
+            | Some valueType -> unboundKeys $"{path}." valueType property.Value
+            | None when property.Name.StartsWith '_' -> []
+            | None ->
+                [ { Path = path
+                    LostRules = rulesUnder property.Value } ])
+    else
+        // Not a record (a list, an enum, a number): the loader converts it as a whole.
+        []
+
+let private unboundKeyMessage (configPath: string) (key: UnboundKey) : Message =
+    let consequence =
+        match key.LostRules with
+        | [] -> "FSharpLint ignores it."
+        | rules ->
+            let names = rules |> String.concat ", "
+
+            $"FSharpLint ignores it, and these rules under it never run: {names}. "
+            + "Configure each rule at the root of the file."
+
+    { Type = "FSharpLint.UnboundConfigKey"
+      Message = $"\"{key.Path}\" in {configPath} matches no FSharpLint rule or setting. {consequence}"
+      Code = "FL0000"
+      Severity = Severity.Warning
+      Range = Range.range0
+      Fixes = [] }
+
+/// The SHA-256 of an fsharplint.json's text, as upper-case hex.
 type internal ConfigDigest = ConfigDigest of string
 
 /// A parsed fsharplint.json (plus any config-load diagnostics) and the digest of the
-/// bytes it was parsed from.
+/// text it was parsed from.
 type internal LoadedConfig =
     { Digest: ConfigDigest
       Loaded: ConfigurationParam * Message list }
 
-/// Parsed configs by fsharplint.json path, each served only while the file's bytes
+/// Parsed configs by fsharplint.json path, each served only while the file's text
 /// still hash to its digest. A long-lived host (an analyzer daemon) outlives edits to
 /// the file, so a cache keyed on a location alone would keep serving rules from a
 /// config that no longer exists. One entry per path: an edit replaces it.
@@ -97,30 +188,41 @@ let rec private nearestConfigFile (dir: DirectoryInfo) : string option =
     elif isNull dir.Parent then None
     else nearestConfigFile dir.Parent
 
-/// Parse the fsharplint.json at `configPath`. A malformed config yields a clear FL0000
-/// diagnostic naming the file plus the default configuration, so linting still proceeds.
-let private parseConfigFile (configPath: string) : ConfigurationParam * Message list =
-    match Lint.getConfig (ConfigurationParam.FromFile configPath) with
-    | Ok config -> ConfigurationParam.Configuration config, []
+/// Parse the text of the fsharplint.json at `configPath`. A malformed config yields a
+/// clear FL0000 diagnostic naming the file plus the default configuration, so linting
+/// still proceeds; a key FSharpLint binds to nothing yields one naming the key.
+let private parseConfig (configPath: string) (text: string) : ConfigurationParam * Message list =
+    let parsed =
+        try
+            Ok(FSharpLint.Framework.Configuration.parseConfig text)
+        with ex ->
+            Error(ex.ToString())
+
+    match parsed with
+    | Ok config ->
+        ConfigurationParam.Configuration config,
+        JsonSerializer.Deserialize<JsonElement> text
+        |> unboundKeys "" typeof<LintConfiguration>
+        |> List.map (unboundKeyMessage configPath)
     | Error err -> defaultConfigParam (), [ configErrorMessage configPath err ]
 
 /// The config for `filePath`: that of the nearest fsharplint.json above it, re-parsed
-/// whenever the file's bytes change (a malformed one included, so a fix takes effect
+/// whenever the file's text changes (a malformed one included, so a fix takes effect
 /// without a restart), or FSharpLint's default when there is none.
 let internal getConfigParam (filePath: string) : ConfigurationParam * Message list =
     match nearestConfigFile (FileInfo(Path.GetFullPath filePath).Directory) with
     | None -> noConfigFile.Value
     | Some configPath ->
-        // Hash BEFORE parsing: an edit landing between the two stores a config newer
-        // than its digest, which the next lookup sees as changed and re-parses: one
-        // extra parse, never a stale config served.
+        // Read once, so the digest is always that of the text parsed.
+        let text = File.ReadAllText configPath
+
         let digest =
-            ConfigDigest(System.Convert.ToHexString(SHA256.HashData(File.ReadAllBytes configPath)))
+            ConfigDigest(System.Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes text)))
 
         match loadedConfigs.TryGetValue configPath with
         | true, cached when cached.Digest = digest -> cached.Loaded
         | _ ->
-            let loaded = parseConfigFile configPath
+            let loaded = parseConfig configPath text
             loadedConfigs.[configPath] <- { Digest = digest; Loaded = loaded }
             loaded
 
@@ -178,12 +280,32 @@ let private makeErrorMessage (typeName: string) (message: string) : Message =
       Range = Range.range0
       Fixes = [] }
 
+/// Logs which FSharpLint.Core this process bound, on the first call only. A host can
+/// bundle its own copy beside the shim's, so the one in use is not the one a pin names.
+let internal loadedCoreLogger (log: string -> unit) : unit -> unit =
+    let logged =
+        lazy
+            (let core = typeof<LintConfiguration>.Assembly
+
+             let version =
+                 core.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion
+
+             log $"FSharpLintAnalyzerShim: using FSharpLint.Core {version} from {core.Location}")
+
+    logged.Force
+
+/// To stderr: the analyzer SDK hands an analyzer no logger, and a finding would turn a
+/// clean run red.
+let private logLoadedCore = loadedCoreLogger System.Console.Error.WriteLine
+
 /// Analyzer body, parameterised over the FCS version the host actually loaded so
 /// the host-incompatibility guard is unit-testable (a test can't load a second,
 /// mismatching FCS into this process). `lintAnalyzer` supplies the live version.
 let internal lintAnalyzerForFcs (loadedFcs: System.Version) : Analyzer<CliContext> =
     fun (context: CliContext) ->
         async {
+            logLoadedCore ()
+
             match fcsCompatibilityMessages loadedFcs with
             | (_ :: _) as hostIncompatible ->
                 // The host loaded an FCS minor version the shim can't bind against.

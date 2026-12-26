@@ -19,7 +19,7 @@ All rule logic lives in FSharpLint.Core; this project contains no rules of its o
 
 ## How it works
 
-1. Discovers `fsharplint.json` by walking up from each file's directory, on every file, so a config added nearer a file is picked up. The parsed config is cached by the file's path and the SHA-256 of its bytes, so an edit (a fix to a malformed file included) takes effect in a long-running host without a restart.
+1. Discovers `fsharplint.json` by walking up from each file's directory, on every file, so a config added nearer a file is picked up. The parsed config is cached by the file's path and the SHA-256 of its text, so an edit (a fix to a malformed file included) takes effect in a long-running host without a restart.
 2. Converts the Analyzer SDK's `CliContext` into FSharpLint's `ParsedFileInformation`.
 3. Calls `FSharpLint.Application.Lint.lintParsedFile`.
 4. Maps each `LintWarning` to an Analyzer SDK `Message`.

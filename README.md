@@ -19,7 +19,7 @@ All rule logic lives in FSharpLint.Core; this project contains no rules of its o
 
 ## How it works
 
-1. Discovers `fsharplint.json` by walking up from each file's directory, on every file, so a config added nearer a file is picked up. The parsed config is cached by the file's path and the SHA-256 of its bytes, so an edit (a fix to a malformed file included) takes effect in a long-running host without a restart.
+1. Discovers `fsharplint.json` by walking up from each file's directory, on every file, so a config added nearer a file is picked up. The parsed config is cached by the file's path and the SHA-256 of its text, so an edit (a fix to a malformed file included) takes effect in a long-running host without a restart.
 2. Converts the Analyzer SDK's `CliContext` into FSharpLint's `ParsedFileInformation`.
 3. Calls `FSharpLint.Application.Lint.lintParsedFile`.
 4. Maps each `LintWarning` to an Analyzer SDK `Message`.
@@ -115,8 +115,16 @@ The shim also emits its own `FL0000` diagnostics (all `Warning`, since CI hosts 
 |---|---|
 | `FSharpLint.HostIncompatible` | The host loaded an FCS minor version the shim can't bind against. See [Host compatibility](docs/host-compatibility.md). |
 | `FSharpLint.ConfigError` | A discovered `fsharplint.json` couldn't be parsed; names the file and error, then lints with the default config. |
+| `FSharpLint.UnboundConfigKey` | A key of a discovered `fsharplint.json` matches no FSharpLint rule or setting, so FSharpLint ignores it: a misspelled key, or a rule wrapped in a group that binds nothing. Names the key by its path, the file, and any rules lost under it. One diagnostic per key, on every file linted under that config. Keys starting with `_` (such as `_comment`) are annotations and are not reported. |
 | `FSharpLint.InternalError` | FSharpLint hit an internal error it would otherwise swallow; the shim surfaces it. |
 | `FSharpLint.Error` | FSharpLint reported a lint failure for the file (its description is passed through). |
+
+The first file a process lints also logs one line to stderr, naming the `FSharpLint.Core`
+in use (a host can bundle a copy of its own):
+
+```text
+FSharpLintAnalyzerShim: using FSharpLint.Core <version>+<commit> from <path>
+```
 
 <!-- sync:development:start -->
 ## Development

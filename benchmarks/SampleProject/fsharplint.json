@@ -171,7 +171,6 @@
   "asynchronousFunctionNames": { "enabled": true, "config": { "mode": "OnlyPublicAPIsInLibraries" } },
   "simpleAsyncComplementaryHelpers": { "enabled": true, "config": { "mode": "OnlyPublicAPIsInLibraries" } },
   "hints": {
-    "enabled": true,
     "add": [
       "not (a =  b) ===> a <> b",
       "not (a <> b) ===> a =  b",

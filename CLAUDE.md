@@ -41,10 +41,13 @@ mise run fmt:check
 
 - **`LintAnalyzer.fs`** — the entire shim. Key internals exposed via `InternalsVisibleTo` for testing:
   - `getConfigParam`: walks up directories to find `fsharplint.json` on every call, and caches each parsed config in `loadedConfigs` by its path, served only while the file's SHA-256 matches
+  - `unboundKeys`: walks the config's JSON against FSharpLint's own configuration records and lists the keys its loader would silently drop
+  - `loadedCoreLogger`: logs the bound FSharpLint.Core's version and path to stderr, once per process
   - `mapWarning` / `mapFix`: convert FSharpLint types to Analyzer SDK types
   - `lintAnalyzer`: the `[<CliAnalyzer>]` entry point
-- **`tests/FSharpLintAnalyzerShim.Tests/`** — three test files:
+- **`tests/FSharpLintAnalyzerShim.Tests/`** — among its test files:
   - `ConfigDiscoveryTests.fs` — config file discovery, directory walking, caching
+  - `ConfigKeyTests.fs` — config keys FSharpLint binds to nothing, and the FSharpLint.Core log line
   - `WarningMappingTests.fs` — LintWarning→Message field mapping, fix mapping, severity
   - `IntegrationTests.fs` — end-to-end lint with real source containing violations
 

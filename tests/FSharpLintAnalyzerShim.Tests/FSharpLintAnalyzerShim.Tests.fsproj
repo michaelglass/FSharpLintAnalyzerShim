@@ -21,8 +21,12 @@
     <Compile Include="HostCompatibilityTests.fs" />
     <Compile Include="CoverageConfigurationTests.fs" />
     <Compile Include="ConfigDiscoveryTests.fs" />
+    <Compile Include="ConfigKeyTests.fs" />
     <Compile Include="WarningMappingTests.fs" />
     <Compile Include="IntegrationTests.fs" />
     <Compile Include="AllRulesCoverageTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="root-shaped-fsharplint.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

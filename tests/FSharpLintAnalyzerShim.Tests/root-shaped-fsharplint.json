@@ -1,0 +1,356 @@
+{
+  "ignoreFiles": [
+    "**/obj/**/*.fs",
+    "**/bin/**/*.fs",
+    "src/Generated/Types.fs"
+  ],
+  "global": {
+    "numIndentationSpaces": 4
+  },
+  "typedItemSpacing": {
+    "enabled": false
+  },
+  "tupleCommaSpacing": {
+    "enabled": false,
+    "_comment": "An annotation."
+  },
+  "tupleIndentation": {
+    "enabled": false,
+    "_comment": "An annotation."
+  },
+  "tupleParentheses": {
+    "enabled": false,
+    "_comment": "An annotation."
+  },
+  "indentation": {
+    "enabled": false,
+    "_comment": "An annotation."
+  },
+  "maxCharactersOnLine": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxCharactersOnLine": 120
+    }
+  },
+  "trailingWhitespaceOnLine": {
+    "enabled": true,
+    "config": {
+      "numberOfSpacesAllowed": 0,
+      "oneSpaceAllowedAfterOperator": true,
+      "ignoreBlankLines": true
+    }
+  },
+  "maxLinesInFile": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxLinesInFile": 1000
+    }
+  },
+  "trailingNewLineInFile": {
+    "enabled": false,
+    "_comment": "An annotation."
+  },
+  "noTabCharacters": {
+    "enabled": true
+  },
+  "recursiveAsyncFunction": {
+    "enabled": true
+  },
+  "redundantNewKeyword": {
+    "enabled": true
+  },
+  "nestedStatements": {
+    "enabled": true,
+    "_comment": "An annotation.",
+    "config": {
+      "depth": 8
+    }
+  },
+  "reimplementsFunction": {
+    "enabled": true
+  },
+  "canBeReplacedWithComposition": {
+    "enabled": true
+  },
+  "failwithWithSingleArgument": {
+    "enabled": true
+  },
+  "raiseWithSingleArgument": {
+    "enabled": true
+  },
+  "nullArgWithSingleArgument": {
+    "enabled": true
+  },
+  "invalidOpWithSingleArgument": {
+    "enabled": true
+  },
+  "invalidArgWithTwoArguments": {
+    "enabled": true
+  },
+  "failwithfWithArgumentsMatchingFormatString": {
+    "enabled": true
+  },
+  "maxLinesInLambdaFunction": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInMatchLambdaFunction": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInValue": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInFunction": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInMember": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInConstructor": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInProperty": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInModule": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInRecord": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInEnum": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInUnion": {
+    "enabled": true,
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "maxLinesInClass": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxLines": 500
+    }
+  },
+  "interfaceNames": {
+    "enabled": true,
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None",
+      "prefix": "I"
+    }
+  },
+  "exceptionNames": {
+    "enabled": true,
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None",
+      "suffix": "Exception"
+    }
+  },
+  "typeNames": {
+    "enabled": true,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "recordFieldNames": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "enumCasesNames": {
+    "enabled": true,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "unionCasesNames": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "moduleNames": {
+    "enabled": true,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "literalNames": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "AllowAny"
+    }
+  },
+  "namespaceNames": {
+    "enabled": true,
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "memberNames": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "AllowPrefix"
+    }
+  },
+  "parameterNames": {
+    "enabled": true,
+    "config": {
+      "naming": "CamelCase",
+      "underscores": "AllowPrefix"
+    }
+  },
+  "measureTypeNames": {
+    "enabled": true,
+    "config": {
+      "underscores": "None"
+    }
+  },
+  "activePatternNames": {
+    "enabled": true,
+    "config": {
+      "naming": "PascalCase",
+      "underscores": "None"
+    }
+  },
+  "publicValuesNames": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "CamelCase",
+      "underscores": "AllowPrefix"
+    }
+  },
+  "privateValuesNames": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "naming": "CamelCase",
+      "underscores": "AllowPrefix"
+    }
+  },
+  "patternMatchClausesOnNewLine": {
+    "enabled": true
+  },
+  "patternMatchOrClausesOnNewLine": {
+    "enabled": true
+  },
+  "patternMatchClauseIndentation": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "allowSingleLineLambda": false
+    }
+  },
+  "patternMatchExpressionIndentation": {
+    "enabled": true
+  },
+  "favourIgnoreOverLetWild": {
+    "enabled": true
+  },
+  "wildcardNamedWithAsPattern": {
+    "enabled": true
+  },
+  "uselessBinding": {
+    "enabled": true
+  },
+  "tupleOfWildcards": {
+    "enabled": true
+  },
+  "favourTypedIgnore": {
+    "enabled": false,
+    "_comment": "An annotation."
+  },
+  "favourReRaise": {
+    "enabled": true
+  },
+  "maxNumberOfItemsInTuple": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxItems": 6
+    }
+  },
+  "maxNumberOfFunctionParameters": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxItems": 6
+    }
+  },
+  "maxNumberOfMembers": {
+    "enabled": false,
+    "_comment": "An annotation.",
+    "config": {
+      "maxItems": 6
+    }
+  },
+  "maxNumberOfBooleanOperatorsInCondition": {
+    "enabled": true,
+    "config": {
+      "maxItems": 6
+    }
+  },
+  "hints": {
+    "add": [
+      "not (a =  b) ===> a <> b",
+      "not (a <> b) ===> a =  b",
+      "not (a >  b) ===> a <= b",
+      "not (a >= b) ===> a <  b"
+    ]
+  }
+}
